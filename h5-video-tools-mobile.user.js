@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         H5 视频工具箱（手机版）
 // @namespace    https://eta.local/h5-video-tools-mobile
-// @version      3.8.1
+// @version      3.8.2
 // @description  手机浏览器视频增强：接管站点播放器（MacCMS player_aaaa 直链 + hls.js）换成自带播放界面与选集、播放器手势（双击播放暂停 / 左右滑动调进度 / 上下滑动调亮度与音量 / 长按 2x / 双指缩放）、更多面板（下载 / 复制链接 / 画面比例 / 画中画）、倍速与进度记忆、媒体地址提取与下载；支持 iframe 与 Shadow DOM 里的视频；MSE/DRM 站点走控件接管；站点启用/排除可配置｜AI 生成的自用脚本
 // @author       Eta (AI 生成)
 // @match        *://*/*
@@ -3122,8 +3122,20 @@
     tryAutoDirect();
   }
 
-  setInterval(tick, 900);
-  setInterval(tickFast, 300);
+  /* 自适应轮询：有 video / 接管中跑原来的 900 + 300ms，空闲时降频到 2.2s + 2s */
+  var tickDelay = 900, fastDelay = 300;
+  function loopTick() {
+    try { tick(); } catch (e) {}
+    tickDelay = (video || adopt || pl.open) ? 900 : 2200;
+    setTimeout(loopTick, tickDelay);
+  }
+  function loopFast() {
+    try { tickFast(); } catch (e) {}
+    fastDelay = (video || adopt || pl.open) ? 300 : 2000;
+    setTimeout(loopFast, fastDelay);
+  }
+  setTimeout(loopTick, 900);
+  setTimeout(loopFast, 300);
 
   // 自动激活后的提示（等 ensureHost 造好 toast 再弹）
   if (AUTO_START) {
@@ -3160,8 +3172,25 @@
     if (D.hidden) { detectTimer = setTimeout(attemptBoot, 2500); return; }
     detectTries++;
     if (hasPlayerOnPage()) { boot(); return; }
-    var wait = detectTries <= 40 ? 1500 : 6000;
-    detectTimer = setTimeout(attemptBoot, wait);
+    if (detectTries > 30) return;   // 兜底轮询封顶，之后交给事件触发
+    detectTimer = setTimeout(attemptBoot, detectTries <= 8 ? 1200 : 3000);
+  }
+
+  // 未启用站点：播放器开始播 / 元数据就绪 / 页面 load 时才去检测，平时不轮询
+  function hintPlayer() {
+    if (BOOTED) return;
+    clearTimeout(detectTimer);
+    detectTimer = setTimeout(function () {
+      if (BOOTED) return;
+      detectTries = 0;
+      if (hasPlayerOnPage()) { boot(); return; }
+      attemptBoot();
+    }, 180);
+  }
+  if (AUTO_START) {
+    try { D.addEventListener('play', hintPlayer, true); } catch (e) {}
+    try { D.addEventListener('loadedmetadata', hintPlayer, true); } catch (e) {}
+    try { window.addEventListener('load', hintPlayer, { once: true, capture: true }); } catch (e) {}
   }
 
   if (!AUTO_START) boot();
