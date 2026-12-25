@@ -30,11 +30,14 @@
 </details>
 
 <details open>
-<summary><strong>自动启用（未列入白名单的站点）</strong></summary>
+<summary><strong>未列入白名单的站点（只挂菜单，不注入）</strong></summary>
 
-未在白名单里的站点，脚本不再直接退出：挂上「在此站点启用」和「▶ 立即在此页启动 H5 视频工具箱」两个菜单后进入**轻量探测**（事件驱动：页面 `play` / `loadedmetadata` / `load` 时才检查，另有约 45 秒的兜底轮询，页面隐藏时暂停），一旦发现页面存在播放器就自动启动工具箱 —— `<video>` 元素宽 ≥ 120 高 ≥ 60、常见播放器容器（DPlayer / ArtPlayer / video.js / xgplayer / plyr / jwplayer / shaka / MacCMS `.mac-player` 等），或 ID/class/src 带 `player`/`video`/`hls`/`dash` 的 16:9 iframe。自动启用后吐司提示「已自动启用 · 菜单/悬浮球可用」，不写盘（刷新后按同样规则自动判断）。
+未在白名单里的站点**不会自动运行**：不建 Shadow DOM、不注入任何 UI、不轮询，只注册两条脚本菜单命令：
 
-> DRM（Widevine / PlayReady）保护的流媒体（如 myTV SUPER、Netflix）**不破解 DRM**：脚本不碰许可服务器、不提取解密密钥。这类站点走「控件接管」——流仍是站点受保护的原流，只是控件和手势换成我们的；截图会失败（画布被污染）、地址提取拿不到可用直链。DASH 清单 `manifest.mpd` 内置播放器放不了（需要 dash.js 且多数带 DRM），不会自动打开。
+- 「在此站点启用「H5 视频工具箱」」：把当前域名写进启用列表并刷新页面（之后就和白名单站点一样）
+- 「▶ 立即在此页启动 H5 视频工具箱」：本次页面立即启动，不写盘
+
+> 白名单站点 / 直接打开的视频直链页面会立即启动。之所以不再对未知站点自动探测，是因为股票、SaaS、博客等页面常带背景装饰视频，自动启动会把播放器 UI 叠在无关页面上。
 
 </details>
 
@@ -119,6 +122,7 @@ B站 / YouTube / 抖音 保留站点原生播放器，不走接管。
 - **媒体地址**：`document-start` 钩 `fetch` / `XMLHttpRequest.open`，Resource Timing 兜底，B站额外解析 `__playinfo__`；每条可复制 / 打开 / 内置播放 / 下载（B站自动带 Referer）。
 - **站点开关**：默认白名单 + 自定义启用 / 排除列表；未启用站点只注册一个「在此站点启用」菜单，之后立刻退出，零注入。
 - **零外链依赖**：Vue / jQuery 都不需要，UI 全在 Shadow DOM 里与站点样式隔离。
+- **CSP 兼容**：样式通过 Constructable Stylesheet（`adoptedStyleSheets`）注入，不受页面 `style-src` 限制；1password.com 这类严格 CSP 站点也能正常显示样式。
 
 </details>
 
