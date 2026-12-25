@@ -25,7 +25,8 @@
 ## 当前策略（改代码前先看）
 
 1. **接管优先级**：`tryAutoTakeover()` —— 顶层有可见 `<video>` 就 `startAdopt()`（只换控件、不换源）；没有才用 `player_aaaa` 直链 `startTakeover()`（换源，hls.js）；B站/YouTube/抖音不接管。
-2. **接入流程**：白名单站点直接 `boot()`；未白名单站点 `attemptBoot()` 轻量探测到播放器再 `boot()`。
+2. **接入流程**：白名单站点 / 直链页面直接 `boot()`；未白名单站点只注册两条菜单（「在此站点启用」「立即在此页启动」），零注入、**不自动探测启动**（页面背景视频会被误判成播放器）。
+2.5. **样式注入**：`ensureHost()` 用 `makeSheet()` 走 Constructable Stylesheet（`adoptedStyleSheets`），失败才回退 `<style>`；严格 CSP 站点也能显示。
 3. **直链自动播放**：页面 URL 是媒体文件直接开内置播放器；已启用站点嗅探到可播直链且页面没有播放器时自动开。
 4. **DRM/MSE 不破解**：只换控件，不碰许可服务器和密钥；`manifest.mpd` 不交给内置播放器。
 5. **清晰度**：hls.js 档位 → `hls.currentLevel`；站点画质按钮 → 点开读选项 → 在自家面板列出来替用户点。
