@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         H5 视频工具箱（手机版）
 // @namespace    https://eta.local/h5-video-tools-mobile
-// @version      3.8.2
+// @version      3.9.0
 // @description  手机浏览器视频增强：接管站点播放器（MacCMS player_aaaa 直链 + hls.js）换成自带播放界面与选集、播放器手势（双击播放暂停 / 左右滑动调进度 / 上下滑动调亮度与音量 / 长按 2x / 双指缩放）、更多面板（下载 / 复制链接 / 画面比例 / 画中画）、倍速与进度记忆、媒体地址提取与下载；支持 iframe 与 Shadow DOM 里的视频；MSE/DRM 站点走控件接管；站点启用/排除可配置｜AI 生成的自用脚本
 // @author       Eta (AI 生成)
 // @match        *://*/*
@@ -110,7 +110,7 @@
       return DIRECT_MEDIA_RE.test(x.pathname + x.search);
     } catch (e) { return false; }
   }
-  // 未启用站点：挂一个「在此站点启用」菜单；同时进入自动探测（页面有播放器就自动启动）
+  // 未启用站点：只挂两个菜单（不注入任何 UI、不自动启动）
   var AUTO_START = !isAllowed(HOST) && !isDirectMediaUrl(location.href);
   if (AUTO_START) {
     try { GM_registerMenuCommand('在此站点启用「H5 视频工具箱」', toggleCurrentSite); } catch (e) {}
@@ -1801,6 +1801,15 @@
     playerEl.style.height = Math.round(r.height) + 'px';
   }
 
+  // 背景 / 装饰类视频：静音循环、或位于 header / hero / banner / background 区块
+  function isDecorVideo(v) {
+    try {
+      if (v.loop && v.muted) return true;
+      if (v.closest && v.closest('header, footer, [class*="hero" i], [class*="banner" i], [class*="background" i], [class*="bg-image" i]')) return true;
+    } catch (e) {}
+    return false;
+  }
+
   function adoptCandidate() {
     var list = lightVideos();
     var best = null, bs = 0;
@@ -1808,6 +1817,7 @@
       var v = list[i];
       if (!v || v.ownerDocument !== D) continue;
       if (v.closest && v.closest('#h5mt-host')) continue;
+      if (isDecorVideo(v)) continue;            // 背景/装饰视频不算播放器
       var r; try { r = v.getBoundingClientRect(); } catch (e) { continue; }
       if (r.width < 120 || r.height < 60) continue;
       var sc = r.width * r.height;
@@ -2374,6 +2384,18 @@
   .h5mt-zt { position: relative !important; z-index: 2147483645 !important; }
   `;
 
+  function makeSheet(css) {
+    try {
+      if (typeof CSSStyleSheet === 'function') {
+        var s = new CSSStyleSheet();
+        if (typeof s.replaceSync !== 'function') return null;
+        s.replaceSync(css);
+        return s;
+      }
+    } catch (e) {}
+    return null;
+  }
+
   function ensureHost() {
     if (host) return true;
     var root = D.documentElement;
@@ -2385,14 +2407,27 @@
     sh = host.attachShadow({ mode: 'open' });
     root.appendChild(host);
 
-    var pageStyle = D.createElement('style');
-    pageStyle.id = 'h5mt-page-css';
-    pageStyle.textContent = PAGE_CSS;
-    root.appendChild(pageStyle);
+    // 优先用 Constructable Stylesheet：不受页面 CSP 的 style-src 限制（1password.com 等严格 CSP 站点也能正常显示样式）
+    var pageSheet = makeSheet(PAGE_CSS);
+    if (pageSheet) {
+      try { D.adoptedStyleSheets = D.adoptedStyleSheets.concat([pageSheet]); } catch (e) { pageSheet = null; }
+    }
+    if (!pageSheet) {
+      var pageStyle = D.createElement('style');
+      pageStyle.id = 'h5mt-page-css';
+      pageStyle.textContent = PAGE_CSS;
+      root.appendChild(pageStyle);
+    }
 
-    var st = D.createElement('style');
-    st.textContent = CSS;
-    sh.appendChild(st);
+    var shadowSheet = makeSheet(CSS);
+    if (shadowSheet) {
+      try { sh.adoptedStyleSheets = [shadowSheet]; } catch (e) { shadowSheet = null; }
+    }
+    if (!shadowSheet) {
+      var st = D.createElement('style');
+      st.textContent = CSS;
+      sh.appendChild(st);
+    }
 
     ballEl = D.createElement('div');
     ballEl.className = 'h5mt-ball';
@@ -3137,63 +3172,12 @@
   setTimeout(loopTick, 900);
   setTimeout(loopFast, 300);
 
-  // 自动激活后的提示（等 ensureHost 造好 toast 再弹）
-  if (AUTO_START) {
-    setTimeout(function () { try { toast('已自动启用 · 菜单/悬浮球可用'); } catch (e) {} }, 1200);
-  }
   } // boot
 
   /* ================== 启动 ================== */
 
-  function hasPlayerOnPage() {
-    try {
-      var vs = D.getElementsByTagName('video');
-      for (var i = 0; i < vs.length; i++) {
-        var r = vs[i].getBoundingClientRect();
-        if (r.width >= 120 && r.height >= 60) return true;
-      }
-      if (D.querySelector('.dplayer, .art-video-player, .video-js, .xgplayer, .jwplayer, .plyr, .html5-video-player, .shaka-video-container, #bilibili-player, #mytvsuper-player, .mac-player')) return true;
-      var ifs = D.querySelectorAll('iframe');
-      for (var k = 0; k < ifs.length; k++) {
-        var f = ifs[k];
-        if (f.getAttribute('credentialless') !== null) continue;
-        var r2 = f.getBoundingClientRect();
-        if (r2.width < 200 || r2.height < 110) continue;
-        var hint = ((f.id || '') + ' ' + (f.className || '') + ' ' + (f.src || '')).toLowerCase();
-        if (/player|video|hls|dash|mytv|tvb|viu/.test(hint)) return true;
-      }
-    } catch (e) {}
-    return false;
-  }
-
-  var detectTimer = 0, detectTries = 0;
-  function attemptBoot() {
-    if (BOOTED) return;
-    if (D.hidden) { detectTimer = setTimeout(attemptBoot, 2500); return; }
-    detectTries++;
-    if (hasPlayerOnPage()) { boot(); return; }
-    if (detectTries > 30) return;   // 兜底轮询封顶，之后交给事件触发
-    detectTimer = setTimeout(attemptBoot, detectTries <= 8 ? 1200 : 3000);
-  }
-
-  // 未启用站点：播放器开始播 / 元数据就绪 / 页面 load 时才去检测，平时不轮询
-  function hintPlayer() {
-    if (BOOTED) return;
-    clearTimeout(detectTimer);
-    detectTimer = setTimeout(function () {
-      if (BOOTED) return;
-      detectTries = 0;
-      if (hasPlayerOnPage()) { boot(); return; }
-      attemptBoot();
-    }, 180);
-  }
-  if (AUTO_START) {
-    try { D.addEventListener('play', hintPlayer, true); } catch (e) {}
-    try { D.addEventListener('loadedmetadata', hintPlayer, true); } catch (e) {}
-    try { window.addEventListener('load', hintPlayer, { once: true, capture: true }); } catch (e) {}
-  }
-
+  // 白名单站点 / 直链页面：立即启动。
+  // 未启用站点：只挂「在此站点启用」「立即在此页启动」两个菜单，零注入、不自动启动。
   if (!AUTO_START) boot();
-  else attemptBoot();
 
 })();
